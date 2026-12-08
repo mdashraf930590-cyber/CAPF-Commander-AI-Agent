@@ -22,14 +22,18 @@ from app.services.seed_service import ensure_demo_user
 settings = get_settings()
 
 
-@asynccontextmanager
-async def lifespan(app: FastAPI):
+def init_db_and_seed() -> None:
     Base.metadata.create_all(bind=engine)
     db = SessionLocal()
     try:
         ensure_demo_user(db)
     finally:
         db.close()
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    init_db_and_seed()
     start_scheduler()
     yield
     stop_scheduler()
@@ -45,6 +49,7 @@ app = FastAPI(
 app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.cors_origin_list,
+    allow_origin_regex=r"https://.*\.vercel\.app",
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],

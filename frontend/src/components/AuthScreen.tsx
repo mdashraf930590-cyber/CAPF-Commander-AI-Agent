@@ -50,7 +50,7 @@ export default function AuthScreen({ onAuthenticated }: AuthScreenProps) {
     } catch (err) {
       setError(
         err instanceof Error
-          ? `${err.message} — ensure FastAPI backend is running on port 8000.`
+          ? `${err.message} — please check backend connectivity and try again.`
           : "Demo login failed"
       );
     } finally {

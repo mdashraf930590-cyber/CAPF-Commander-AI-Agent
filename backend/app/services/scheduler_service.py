@@ -1,3 +1,4 @@
+import os
 from datetime import date
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
 from apscheduler.triggers.cron import CronTrigger
@@ -64,7 +65,7 @@ async def job_weekly_sunday_review() -> None:
 
 def start_scheduler() -> None:
     settings = get_settings()
-    if not settings.enable_scheduler or scheduler.running:
+    if os.environ.get("VERCEL") or not settings.enable_scheduler or scheduler.running:
         return
     scheduler.add_job(job_reminder_tick, IntervalTrigger(minutes=1), id="reminder_tick", replace_existing=True)
     scheduler.add_job(

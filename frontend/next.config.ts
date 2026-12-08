@@ -1,7 +1,6 @@
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
-  /* config options here */
   cacheComponents: true,
   partialPrefetching: true,
   turbopack: {
@@ -11,6 +10,23 @@ const nextConfig: NextConfig = {
         as: "*.css",
       },
     },
+  },
+  async rewrites() {
+    if (process.env.NODE_ENV === "development" && !process.env.VERCEL) {
+      const localBackend =
+        process.env.LOCAL_BACKEND_URL?.replace(/\/$/, "") || "http://127.0.0.1:8000";
+      return [
+        {
+          source: "/api/:path*",
+          destination: `${localBackend}/api/:path*`,
+        },
+        {
+          source: "/health",
+          destination: `${localBackend}/health`,
+        },
+      ];
+    }
+    return [];
   },
 };
 
