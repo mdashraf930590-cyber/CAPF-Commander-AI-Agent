@@ -21,8 +21,9 @@ class Settings(BaseSettings):
     openai_model: str = "gpt-4o-mini"
     anthropic_api_key: str = ""
     anthropic_model: str = "claude-3-5-sonnet-latest"
+    ollama_api_key: str = ""
     ollama_base_url: str = "http://localhost:11434"
-    ollama_model: str = "llama3.1"
+    ollama_model: str = "gemma4:31b"
 
     # Optional integrations
     smtp_host: str = ""

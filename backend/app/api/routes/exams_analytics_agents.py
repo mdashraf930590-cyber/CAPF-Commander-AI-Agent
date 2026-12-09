@@ -247,6 +247,7 @@ def integrations_status(
             "gemini_configured": bool(keys.get("gemini") or settings.gemini_api_key),
             "openai_configured": bool(keys.get("openai") or settings.openai_api_key),
             "anthropic_configured": bool(keys.get("anthropic") or settings.anthropic_api_key),
+            "ollama_configured": bool(keys.get("ollama") or settings.ollama_api_key),
             "ollama_base_url": profile.ollama_base_url,
         },
         "notifications": {

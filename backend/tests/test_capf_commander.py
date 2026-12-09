@@ -241,3 +241,27 @@ def test_multi_agent_chat_approval_reports_and_clear_sample(client: TestClient, 
     assert clear_res.status_code == 200
     dash2 = client.get("/api/analytics/dashboard", headers=auth_headers).json()
     assert dash2["has_sample_data"] is False
+
+
+def test_ollama_cloud_api_key_config_resolution(client: TestClient, auth_headers: dict):
+    upd = client.put(
+        "/api/profile",
+        json={
+            "llm_provider": "ollama",
+            "ollama_base_url": "http://localhost:11434",
+            "ollama_model": "llama3.1",
+            "api_keys": {"ollama": "test_ollama_secret_key_12345"},
+        },
+        headers=auth_headers,
+    )
+    assert upd.status_code == 200
+    assert "ollama" in upd.json()["masked_api_keys"]
+    status = client.get("/api/integrations/status", headers=auth_headers).json()
+    assert status["llm"]["ollama_configured"] is True
+
+    # Reset back to clean default so demo user stays offline-safe
+    client.put(
+        "/api/profile",
+        json={"llm_provider": "gemini", "api_keys": {"ollama": ""}},
+        headers=auth_headers,
+    )

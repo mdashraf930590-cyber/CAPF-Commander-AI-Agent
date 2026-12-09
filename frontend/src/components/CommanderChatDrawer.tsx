@@ -2,7 +2,7 @@
 
 import { CheckCircle2, Send, Sparkles, X, XCircle } from "lucide-react";
 import Image from "next/image";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { apiFetch } from "@/lib/api";
 
 interface ChatItem {
@@ -32,13 +32,26 @@ export default function CommanderChatDrawer({
   const [messages, setMessages] = useState<ChatItem[]>([]);
   const [input, setInput] = useState("");
   const [sending, setSending] = useState(false);
+  const [errorMsg, setErrorMsg] = useState("");
+  const endRef = useRef<HTMLDivElement>(null);
+  const lastPromptRef = useRef<string | undefined>(undefined);
 
   useEffect(() => {
-    if (!open) return;
-    apiFetch<Array<{ id: number; role: "user" | "assistant"; agent_name: string; content: string; citations: Array<{ title: string; source_type: string }> }>>(
-      "/api/agents/chat/history"
-    )
+    if (!open) {
+      lastPromptRef.current = undefined;
+      return;
+    }
+    apiFetch<
+      Array<{
+        id: number;
+        role: "user" | "assistant";
+        agent_name: string;
+        content: string;
+        citations: Array<{ title: string; source_type: string }>;
+      }>
+    >("/api/agents/chat/history")
       .then((hist) => {
+        setErrorMsg("");
         setMessages(
           hist.map((h) => ({
             id: String(h.id),
@@ -49,19 +62,21 @@ export default function CommanderChatDrawer({
           }))
         );
       })
-      .catch(() => {});
+      .catch((err) => {
+        setErrorMsg(
+          err instanceof Error ? `Unable to load chat history: ${err.message}` : "Unable to load chat history."
+        );
+      });
   }, [open]);
 
   useEffect(() => {
-    if (open && initialPrompt) {
-      sendMessage(initialPrompt);
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, initialPrompt]);
+    endRef.current?.scrollIntoView({ behavior: "smooth" });
+  }, [messages, sending]);
 
   async function sendMessage(textToSend: string) {
     const trimmed = textToSend.trim();
-    if (!trimmed) return;
+    if (!trimmed || sending) return;
+    setErrorMsg("");
     const tempId = `u-${Date.now()}`;
     setMessages((prev) => [...prev, { id: tempId, role: "user", content: trimmed }]);
     setInput("");
@@ -90,21 +105,40 @@ export default function CommanderChatDrawer({
         },
       ]);
       onRefreshDashboard();
+    } catch (err) {
+      setErrorMsg(
+        err instanceof Error
+          ? err.message
+          : "Failed to reach CAPF COMMANDER chat agent. Please check your connection or AI Settings."
+      );
     } finally {
       setSending(false);
     }
   }
 
+  useEffect(() => {
+    if (open && initialPrompt && lastPromptRef.current !== initialPrompt) {
+      lastPromptRef.current = initialPrompt;
+      void sendMessage(initialPrompt);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, initialPrompt]);
+
   async function approveAction(msgId: string, runId: number, approve: boolean) {
-    await apiFetch(`/api/agents/runs/${runId}/approve?approve=${approve}`, { method: "POST" });
-    setMessages((prev) =>
-      prev.map((m) =>
-        m.id === msgId
-          ? { ...m, approval_done: approve ? "Approved & Applied" : "Rejected" }
-          : m
-      )
-    );
-    onRefreshDashboard();
+    setErrorMsg("");
+    try {
+      await apiFetch(`/api/agents/runs/${runId}/approve?approve=${approve}`, { method: "POST" });
+      setMessages((prev) =>
+        prev.map((m) =>
+          m.id === msgId
+            ? { ...m, approval_done: approve ? "Approved & Applied" : "Rejected" }
+            : m
+        )
+      );
+      onRefreshDashboard();
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : "Failed to submit approval.");
+    }
   }
 
   if (!open) return null;
@@ -149,16 +183,23 @@ export default function CommanderChatDrawer({
           <button
             key={chip}
             type="button"
+            disabled={sending}
             onClick={() => sendMessage(chip)}
-            className="inline-flex items-center gap-1 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 py-1 text-[11px] font-medium hover:bg-[var(--bg-muted)] cursor-pointer"
+            className="inline-flex items-center gap-1 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 py-1 text-[11px] font-medium hover:bg-[var(--bg-muted)] cursor-pointer disabled:opacity-50"
           >
             <Sparkles className="w-3 h-3 text-amber-500" /> {chip}
           </button>
         ))}
       </div>
 
+      {errorMsg && (
+        <div role="status" aria-live="polite" className="mx-4 mt-3 rounded-xl border border-rose-500/40 bg-rose-500/10 px-3 py-2 text-xs text-rose-500">
+          {errorMsg}
+        </div>
+      )}
+
       <div className="flex-1 overflow-y-auto p-4 space-y-3">
-        {messages.length === 0 && (
+        {messages.length === 0 && !sending && (
           <p className="text-xs text-[var(--text-muted)]">
             Ask anything about UPSC CAPF AC syllabus, daily timetable adjustments, PET workouts, current affairs, or Paper II.
           </p>
@@ -206,6 +247,12 @@ export default function CommanderChatDrawer({
             )}
           </div>
         ))}
+        {sending && (
+          <div className="mr-8 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-3 text-xs text-[var(--text-muted)]">
+            CAPF COMMANDER is analyzing your request...
+          </div>
+        )}
+        <div ref={endRef} />
       </div>
 
       <form

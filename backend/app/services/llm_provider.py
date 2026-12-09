@@ -1,4 +1,5 @@
 import json
+import os
 from typing import Any
 
 import httpx
@@ -16,36 +17,70 @@ class LLMResponse:
 
 
 class LLMProviderService:
-    """Unified async LLM router supporting Gemini, OpenAI, Anthropic, Local Ollama, and Offline fallback."""
+    """Unified async LLM router supporting Gemini, OpenAI, Anthropic, Ollama (Cloud & Local), and Offline fallback."""
 
     def __init__(self) -> None:
         self.settings = get_settings()
 
     def _resolve_config(self, profile: UserProfile | None) -> tuple[str, str, dict[str, str], str, str]:
+        env_ollama_key = os.environ.get("OLLAMA_API_KEY") or self.settings.ollama_api_key
+        env_ollama_url = os.environ.get("OLLAMA_BASE_URL") or self.settings.ollama_base_url
+        env_ollama_model = os.environ.get("OLLAMA_MODEL") or self.settings.ollama_model
+
         if profile is None:
+            keys = {
+                "gemini": os.environ.get("GEMINI_API_KEY") or self.settings.gemini_api_key,
+                "openai": os.environ.get("OPENAI_API_KEY") or self.settings.openai_api_key,
+                "anthropic": os.environ.get("ANTHROPIC_API_KEY") or self.settings.anthropic_api_key,
+                "ollama": env_ollama_key,
+            }
+            url = env_ollama_url
+            if keys["ollama"] and url.startswith("http://localhost"):
+                url = "https://ollama.com"
             return (
-                self.settings.default_llm_provider,
+                os.environ.get("DEFAULT_LLM_PROVIDER") or self.settings.default_llm_provider,
                 self.settings.gemini_model,
-                {
-                    "gemini": self.settings.gemini_api_key,
-                    "openai": self.settings.openai_api_key,
-                    "anthropic": self.settings.anthropic_api_key,
-                },
-                self.settings.ollama_base_url,
-                self.settings.ollama_model,
+                keys,
+                url,
+                env_ollama_model,
             )
 
         keys = dict(profile.api_keys or {})
-        keys.setdefault("gemini", self.settings.gemini_api_key)
-        keys.setdefault("openai", self.settings.openai_api_key)
-        keys.setdefault("anthropic", self.settings.anthropic_api_key)
+        if not keys.get("gemini"):
+            keys["gemini"] = os.environ.get("GEMINI_API_KEY") or self.settings.gemini_api_key
+        if not keys.get("openai"):
+            keys["openai"] = os.environ.get("OPENAI_API_KEY") or self.settings.openai_api_key
+        if not keys.get("anthropic"):
+            keys["anthropic"] = os.environ.get("ANTHROPIC_API_KEY") or self.settings.anthropic_api_key
+        if not keys.get("ollama"):
+            keys["ollama"] = env_ollama_key
+
+        provider = profile.llm_provider or self.settings.default_llm_provider
+        ollama_url = profile.ollama_base_url or env_ollama_url
+        ollama_model = profile.ollama_model or env_ollama_model
+
+        # If an Ollama API key is present and URL is still local default, switch automatically to Ollama Cloud
+        if keys.get("ollama") and ollama_url.startswith("http://localhost"):
+            ollama_url = "https://ollama.com"
+            if ollama_model == "llama3.1":
+                ollama_model = env_ollama_model if env_ollama_model != "llama3.1" else "gemma4:31b"
+
         return (
-            profile.llm_provider or self.settings.default_llm_provider,
+            provider,
             profile.llm_model or self.settings.gemini_model,
             keys,
-            profile.ollama_base_url or self.settings.ollama_base_url,
-            profile.ollama_model or self.settings.ollama_model,
+            ollama_url,
+            ollama_model,
         )
+
+    def _can_try_ollama(self, ollama_url: str, ollama_key: str) -> bool:
+        if ollama_key:
+            return True
+        if os.environ.get("VERCEL") and (
+            ollama_url.startswith("http://localhost") or ollama_url.startswith("http://127.0.0.1")
+        ):
+            return False
+        return True
 
     async def generate(
         self,
@@ -57,7 +92,6 @@ class LLMProviderService:
     ) -> LLMResponse:
         provider, model, keys, ollama_url, ollama_model = self._resolve_config(profile)
 
-        # Try primary configured provider, then Ollama if configured, else deterministic fallback
         if provider == "gemini" and keys.get("gemini"):
             try:
                 text = await self._call_gemini(keys["gemini"], model, system_prompt, prompt, temperature)
@@ -79,17 +113,21 @@ class LLMProviderService:
             except Exception:
                 pass
 
-        if provider in ("ollama", "gemini", "openai", "anthropic") and provider != "offline":
-            # If user explicitly picked Ollama OR primary cloud key isn't set, try Ollama locally
-            if provider == "ollama" or not any(keys.get(k) for k in ("gemini", "openai", "anthropic")):
+        ollama_key = keys.get("ollama", "")
+        has_cloud_key = any(keys.get(k) for k in ("gemini", "openai", "anthropic"))
+        if provider != "offline" and (provider == "ollama" or not has_cloud_key):
+            if self._can_try_ollama(ollama_url, ollama_key):
                 try:
-                    text = await self._call_ollama(ollama_url, ollama_model, system_prompt, prompt)
+                    text = await self._call_ollama(
+                        ollama_url, ollama_model, system_prompt, prompt, api_key=ollama_key
+                    )
                     return LLMResponse(text=text, provider="ollama", model=ollama_model)
                 except Exception:
                     pass
 
         return LLMResponse(
-            text=fallback_text or "Offline CAPF Mentor Engine active. Add a Gemini API key or start local Ollama in Settings for generative responses.",
+            text=fallback_text
+            or "Offline CAPF Mentor Engine active. Add your Ollama or Gemini API key in Settings (or Vercel Env Vars) for generative responses.",
             provider="offline_rule_engine",
             model="capf-deterministic-v1",
             used_fallback=True,
@@ -104,21 +142,32 @@ class LLMProviderService:
                 "detail": "Offline deterministic CAPF Mentor mode is active and ready.",
             }
         if provider == "ollama":
+            ollama_key = keys.get("ollama", "")
+            if not self._can_try_ollama(ollama_url, ollama_key):
+                return {
+                    "ok": False,
+                    "provider": "ollama",
+                    "detail": "Cannot reach http://localhost:11434 from Vercel cloud. Enter your Ollama API Key (uses https://ollama.com) or a public Ollama URL in Settings.",
+                }
             try:
-                async with httpx.AsyncClient(timeout=5.0) as client:
-                    resp = await client.get(f"{ollama_url.rstrip('/')}/api/tags")
-                    resp.raise_for_status()
-                    models = [m.get("name") for m in resp.json().get("models", [])]
+                reply = await self._call_ollama(
+                    ollama_url,
+                    ollama_model,
+                    "You are a connectivity probe.",
+                    "Reply with exactly: CAPF COMMANDER READY",
+                    api_key=ollama_key,
+                )
                 return {
                     "ok": True,
                     "provider": "ollama",
-                    "detail": f"Connected to Ollama at {ollama_url}. Available models: {models or ['none pulled yet']}.",
+                    "model": ollama_model,
+                    "detail": f"Connected to {ollama_url} ({ollama_model}): {reply[:140]}",
                 }
             except Exception as exc:
                 return {
                     "ok": False,
                     "provider": "ollama",
-                    "detail": f"Ollama unreachable at {ollama_url}: {exc}",
+                    "detail": f"Ollama request to {ollama_url} (model '{ollama_model}') failed: {exc}",
                 }
 
         api_key = keys.get(provider, "")
@@ -208,14 +257,25 @@ class LLMProviderService:
             content = resp.json().get("content", [])
             return "\n".join(c.get("text", "") for c in content if c.get("type") == "text").strip()
 
-    async def _call_ollama(self, base_url: str, model: str, system_prompt: str, prompt: str) -> str:
+    async def _call_ollama(
+        self, base_url: str, model: str, system_prompt: str, prompt: str, api_key: str = ""
+    ) -> str:
         url = f"{base_url.rstrip('/')}/api/chat"
         messages = []
         if system_prompt:
             messages.append({"role": "system", "content": system_prompt})
         messages.append({"role": "user", "content": prompt})
-        async with httpx.AsyncClient(timeout=30.0) as client:
-            resp = await client.post(url, json={"model": model, "messages": messages, "stream": False})
+        headers = {"Content-Type": "application/json"}
+        if api_key:
+            headers["Authorization"] = f"Bearer {api_key}"
+        is_local = base_url.startswith("http://localhost") or base_url.startswith("http://127.0.0.1")
+        timeout = 4.0 if is_local and not api_key else 30.0
+        async with httpx.AsyncClient(timeout=timeout) as client:
+            resp = await client.post(
+                url,
+                headers=headers,
+                json={"model": model, "messages": messages, "stream": False},
+            )
             resp.raise_for_status()
             data = resp.json()
             if isinstance(data, str):

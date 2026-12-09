@@ -8,6 +8,7 @@ import type { UserProfile } from "@/lib/types";
 export default function SettingsIntegrationsView({ onRefreshDashboard }: { onRefreshDashboard: () => void }) {
   const [profile, setProfile] = useState<UserProfile | null>(null);
   const [geminiKey, setGeminiKey] = useState("");
+  const [ollamaKey, setOllamaKey] = useState("");
   const [openaiKey, setOpenaiKey] = useState("");
   const [anthropicKey, setAnthropicKey] = useState("");
   const [emailTo, setEmailTo] = useState("");
@@ -34,6 +35,7 @@ export default function SettingsIntegrationsView({ onRefreshDashboard }: { onRef
     if (!profile) return;
     const api_keys: Record<string, string> = {};
     if (geminiKey) api_keys.gemini = geminiKey;
+    if (ollamaKey) api_keys.ollama = ollamaKey;
     if (openaiKey) api_keys.openai = openaiKey;
     if (anthropicKey) api_keys.anthropic = anthropicKey;
 
@@ -70,6 +72,7 @@ export default function SettingsIntegrationsView({ onRefreshDashboard }: { onRef
     });
     setProfile(updated);
     setGeminiKey("");
+    setOllamaKey("");
     setOpenaiKey("");
     setAnthropicKey("");
     setTestResult("Settings & preferences saved securely.");
@@ -249,14 +252,14 @@ export default function SettingsIntegrationsView({ onRefreshDashboard }: { onRef
                 className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3 py-2 text-sm"
               >
                 <option value="gemini">Google Gemini API</option>
-                <option value="ollama">Local Ollama</option>
+                <option value="ollama">Ollama (Cloud or Local)</option>
                 <option value="openai">OpenAI API</option>
                 <option value="anthropic">Anthropic Claude</option>
                 <option value="offline">Offline Deterministic Engine</option>
               </select>
             </div>
             <div className="flex flex-col gap-1">
-              <label htmlFor="s_model" className="font-medium">Cloud Model ID</label>
+              <label htmlFor="s_model" className="font-medium">Cloud Model ID (Gemini/OpenAI/Claude)</label>
               <input
                 id="s_model"
                 type="text"
@@ -279,12 +282,36 @@ export default function SettingsIntegrationsView({ onRefreshDashboard }: { onRef
               />
             </div>
             <div className="flex flex-col gap-1">
-              <label htmlFor="s_ollurl" className="font-medium">Ollama URL & Model ({profile.ollama_model})</label>
+              <label htmlFor="s_ollkey" className="font-medium">
+                Ollama API Key {profile.masked_api_keys.ollama ? `(${profile.masked_api_keys.ollama})` : ""}
+              </label>
+              <input
+                id="s_ollkey"
+                type="password"
+                placeholder="Paste Ollama Cloud API key"
+                value={ollamaKey}
+                onChange={(e) => setOllamaKey(e.target.value)}
+                className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3 py-2 text-sm"
+              />
+            </div>
+            <div className="flex flex-col gap-1">
+              <label htmlFor="s_ollurl" className="font-medium">Ollama URL (use https://ollama.com for Cloud)</label>
               <input
                 id="s_ollurl"
                 type="text"
                 value={profile.ollama_base_url}
                 onChange={(e) => setProfile({ ...profile, ollama_base_url: e.target.value })}
+                className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3 py-2 text-sm"
+              />
+            </div>
+            <div className="flex flex-col gap-1">
+              <label htmlFor="s_ollmodel" className="font-medium">Ollama Model</label>
+              <input
+                id="s_ollmodel"
+                type="text"
+                placeholder="e.g. gemma4:31b or llama3.1"
+                value={profile.ollama_model}
+                onChange={(e) => setProfile({ ...profile, ollama_model: e.target.value })}
                 className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3 py-2 text-sm"
               />
             </div>

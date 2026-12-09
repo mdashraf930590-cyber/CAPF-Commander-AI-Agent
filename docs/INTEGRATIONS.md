@@ -2,10 +2,13 @@
 
 CAPF COMMANDER never claims an integration is active without testing it. All integrations are optional and configurable.
 
-## 1. Google Gemini API & Local Ollama
-- **Gemini:** Obtain an API key from Google AI Studio and either set `GEMINI_API_KEY` in `.env` or paste it inside **Settings & AI -> Gemini API Key**, then click **Test Connection**.
-- **Local Ollama:** Run `ollama serve` and `ollama pull llama3.1`. Select `Local Ollama` in Settings and click **Test Connection**.
-- **Offline Fallback:** If neither key nor Ollama is reachable, the deterministic CAPF Tutor & Evaluator remains active automatically.
+## 1. Google Gemini API & Ollama (Cloud or Local)
+- **Ollama Cloud (Recommended with an Ollama API Key):**
+  1. **Option A — Server-wide on Vercel (applies to all users):** Add `OLLAMA_API_KEY`, `OLLAMA_BASE_URL=https://ollama.com`, and `OLLAMA_MODEL=gemma4:31b` (or your preferred Ollama Cloud model) in **Vercel Dashboard → `capf-commander-ai-agent` → Settings → Environment Variables**, or via CLI (`vercel env add OLLAMA_API_KEY production`), then redeploy.
+  2. **Option B — In-App Settings (instant, no redeploy):** Open **Settings & AI**, choose `Ollama (Cloud or Local)` (or keep `gemini` with no Gemini key—it automatically falls back to Ollama), paste your **Ollama API Key**, set **Ollama URL** to `https://ollama.com` and **Ollama Model** (e.g., `gemma4:31b`), click **Save All Settings**, then click **Test Connection**.
+- **Local Ollama:** Run `ollama serve` and `ollama pull llama3.1`, set URL to `http://localhost:11434`.
+- **Gemini:** Obtain an API key from Google AI Studio and either set `GEMINI_API_KEY` in `.env`/Vercel or paste it inside **Settings & AI → Gemini API Key**, then click **Test Connection**.
+- **Offline Fallback:** If no cloud key is reachable, the deterministic CAPF Tutor & Evaluator remains active automatically.
 
 ## 2. Browser Push Notifications
 - In **Settings & AI**, click **Enable Browser Push Notifications** and grant permission when prompted by your browser.
