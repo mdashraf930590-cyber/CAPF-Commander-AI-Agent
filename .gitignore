@@ -22,3 +22,6 @@ npm-debug.log*
 # OS / IDE
 .DS_Store
 *.swp
+.vercel
+.env*
+!.env.example
